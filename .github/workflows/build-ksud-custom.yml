@@ -1,0 +1,80 @@
+name: Build ksud (custom)
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_size:
+        description: '证书 DER 长度（16 进制，如 0x033b）'
+        required: true
+        type: string
+      expected_hash:
+        description: '证书 DER 的 SHA-256（64 位小写 hex，无冒号）'
+        required: true
+        type: string
+      package_name:
+        description: '管理器包名（留空 = me.weishu.kernelsu）'
+        required: false
+        default: ''
+        type: string
+      build_pc:
+        description: '同时编译电脑版 ksud'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 校验参数
+        env:
+          SIZE: ${{ inputs.expected_size }}
+          HASH: ${{ inputs.expected_hash }}
+          PKG: ${{ inputs.package_name }}
+        run: |
+          [[ "$SIZE" =~ ^0x[0-9a-fA-F]+$ ]] || { echo "::error::expected_size 格式错误: $SIZE"; exit 1; }
+          [[ "$HASH" =~ ^[0-9a-f]{64}$ ]]   || { echo "::error::expected_hash 必须是 64 位小写 hex"; exit 1; }
+          if [ -n "$PKG" ] && ! [[ "$PKG" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]]; then
+            echo "::error::package_name 格式错误: $PKG"; exit 1
+          fi
+          echo "size=$SIZE hash=$HASH pkg=${PKG:-官方}" >> "$GITHUB_STEP_SUMMARY"
+
+  build-lkm:
+    needs: check
+    uses: ./.github/workflows/build-lkm.yml
+    with:
+      package_name: ${{ inputs.package_name }}
+      expected_size: ${{ inputs.expected_size }}
+      expected_hash: ${{ inputs.expected_hash }}
+
+  build-ksuinit:
+    needs: check
+    uses: ./.github/workflows/ksuinit.yml
+
+  build-ksud:
+    needs: [build-lkm, build-ksuinit]
+    strategy:
+      matrix:
+        target: [aarch64-linux-android]   # 模拟器还需要 x86_64-linux-android
+    uses: ./.github/workflows/ksud.yml
+    with:
+      target: ${{ matrix.target }}
+      pack_lkm: true
+      pack_ksuinit: true
+      package_name: ${{ inputs.package_name }}   # ★ 跳过了第 2 步就删掉这一行
+
+  build-ksud-pc:
+    if: ${{ inputs.build_pc }}
+    needs: [build-lkm, build-ksuinit]
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-gnu, os: ubuntu-latest }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+    uses: ./.github/workflows/ksud-extra.yml
+    with:
+      target: ${{ matrix.target }}
+      os: ${{ matrix.os }}
+      pack_lkm: true
+      pack_ksuinit: true
