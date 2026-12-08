@@ -16,6 +16,11 @@ on:
         required: false
         default: ''
         type: string
+      build_pc:
+        description: '同时编译电脑版 ksud'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   check:
@@ -58,3 +63,16 @@ jobs:
       pack_ksuinit: true
       package_name: ${{ inputs.package_name }}   # ★ 跳过了第 2 步就删掉这一行
 
+  build-ksud-pc:
+    if: ${{ inputs.build_pc }}
+    needs: [build-lkm, build-ksuinit]
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-gnu, os: ubuntu-latest }
+    uses: ./.github/workflows/ksud-extra.yml
+    with:
+      target: ${{ matrix.target }}
+      os: ${{ matrix.os }}
+      pack_lkm: true
+      pack_ksuinit: true
